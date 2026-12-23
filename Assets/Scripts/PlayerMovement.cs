@@ -8,8 +8,6 @@ public class PlayerMovement : MonoBehaviour
     [SerializeField] private float jumpSpeed = 10f;
     [SerializeField] private float dashSpeed = 16f;
     [SerializeField, Min(0.01f)] private float dashDuration = 0.15f;
-    [SerializeField] private Transform groundCheck;
-    [SerializeField] private LayerMask groundLayer;
 
     private readonly GroundedState grounded = new GroundedState();
     private readonly AirborneState airborne = new AirborneState();
@@ -34,7 +32,11 @@ public class PlayerMovement : MonoBehaviour
 
     public void OnMove(InputValue value)
     {
-        moveInput = value.Get<float>();
+        object input = value.Get();
+        if (input is Vector2 direction)
+            moveInput = direction.x;
+        else
+            moveInput = input is float axis ? axis : 0f;
 
         if (moveInput != 0f)
             facingDirection = Mathf.Sign(moveInput);
@@ -50,6 +52,11 @@ public class PlayerMovement : MonoBehaviour
     {
         if (value.isPressed)
             dashPressed = true;
+    }
+
+    public void OnSprint(InputValue value)
+    {
+        OnDash(value);
     }
 
     private void FixedUpdate()
@@ -74,8 +81,9 @@ public class PlayerMovement : MonoBehaviour
 
     private bool IsGrounded()
     {
-        return groundCheck != null && body.linearVelocity.y <= 0f &&
-               Physics2D.OverlapCircle(groundCheck.position, 0.15f, groundLayer) != null;
+        var floor = new ContactFilter2D();
+        floor.SetNormalAngle(45f, 135f);
+        return body.IsTouching(floor);
     }
 
     private void StartDash()
@@ -94,4 +102,46 @@ public class PlayerMovement : MonoBehaviour
         state = airborne;
     }
 
+    private void OnDisable()
+    {
+        if (state == dashing)
+            EndDash();
+
+        moveInput = 0f;
+        jumpPressed = false;
+        dashPressed = false;
+    }
+
+    private abstract class PlayerState
+    {
+        public abstract Vector2 GetVelocity(PlayerMovement player);
+    }
+
+    private sealed class GroundedState : PlayerState
+    {
+        public override Vector2 GetVelocity(PlayerMovement player)
+        {
+            float x = player.moveInput * player.moveSpeed;
+            float y = player.jumpPressed ? player.jumpSpeed : player.body.linearVelocity.y;
+            return new Vector2(x, y);
+        }
+    }
+
+    private sealed class AirborneState : PlayerState
+    {
+        public override Vector2 GetVelocity(PlayerMovement player)
+        {
+            float x = player.moveInput * player.moveSpeed;
+            return new Vector2(x, player.body.linearVelocity.y);
+        }
+    }
+
+    private sealed class DashingState : PlayerState
+    {
+        public override Vector2 GetVelocity(PlayerMovement player)
+        {
+            player.dashTimeLeft -= Time.fixedDeltaTime;
+            return new Vector2(player.dashDirection * player.dashSpeed, 0f);
+        }
+    }
 }
